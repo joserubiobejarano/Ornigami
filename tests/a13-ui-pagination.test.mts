@@ -88,6 +88,15 @@ function createHarness(
         queuedEffects.push(effect);
       }
     },
+    useLayoutEffect(effect: () => void | (() => void), deps?: unknown[]) {
+      const index = cursor++;
+      const previous = effectDeps[index];
+      const changed = !deps || !previous || deps.length !== previous.length || deps.some((value, i) => !Object.is(value, previous[i]));
+      if (changed) {
+        effectDeps[index] = deps;
+        effect();
+      }
+    },
   };
 
   const hook = loadTs<{ useReviewInboxData(hasPaidAccess: boolean): Inbox }>(

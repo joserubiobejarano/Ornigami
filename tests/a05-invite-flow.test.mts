@@ -23,6 +23,7 @@ function componentHarness(relativePath: string, overrides: Record<string, unknow
       if (!(index in state)) state[index] = typeof initial === "function" ? (initial as () => T)() : initial;
       return [state[index] as T, (value) => { state[index] = typeof value === "function" ? (value as (current: T) => T)(state[index] as T) : value; }];
     },
+    useSyncExternalStore(_subscribe: unknown, _getSnapshot: () => unknown, getServerSnapshot: () => unknown) { return getServerSnapshot(); },
     useEffect(effect: () => void | (() => void)) {
       const index = cursor++;
       if (!effects[index]) effects[index] = effect;
@@ -218,6 +219,7 @@ test("owner team UI enforces full seats and removes a member after confirmation"
   };
   const mutations: Array<{ url: string; method: string }> = [];
   const loaded = componentHarness("src/components/dashboard/team-members-card.tsx", {
+    "@/lib/client-clock": { getClientClock: () => 0, getServerClock: () => 0, refreshClientClock() {}, subscribeToClientClock: () => () => {} },
     "next/link": "a",
     "@/components/dashboard/callout": { DashboardCallout: "aside" },
     "@/components/ui/badge": { Badge: "span" },
@@ -273,6 +275,7 @@ test("downgraded owner retains member and invitation cleanup controls", async ()
   };
   const mutations: Array<{ url: string; method: string }> = [];
   const loaded = componentHarness("src/components/dashboard/team-members-card.tsx", {
+    "@/lib/client-clock": { getClientClock: () => 0, getServerClock: () => 0, refreshClientClock() {}, subscribeToClientClock: () => () => {} },
     "next/link": "a",
     "@/components/dashboard/callout": { DashboardCallout: "aside" },
     "@/components/ui/badge": { Badge: "span" },

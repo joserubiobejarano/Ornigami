@@ -50,6 +50,7 @@ function SettingsPageContent() {
   const [connectionData, setConnectionData] = useState<ConnectionData | null>(null);
   const [connLoading, setConnLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [dismissedGoogleErrorKey, setDismissedGoogleErrorKey] = useState<string | null>(null);
 
   const [isSyncing, setIsSyncing] = useState(false);
   const [selectingLocation, setSelectingLocation] = useState<string | null>(null);
@@ -86,45 +87,57 @@ function SettingsPageContent() {
     return fallback;
   }
 
-  const fetchConnectionData = useCallback(async () => {
-    setConnLoading(true);
+  const fetchConnectionData = useCallback(async (): Promise<ConnectionData> => {
+    const connectionQuery = businessId ? `?businessId=${encodeURIComponent(businessId)}` : "";
+    const res = await fetch(`/api/google/connection${connectionQuery}`);
+    if (!res.ok) throw new Error("We couldn't load your Google connection. Try again in a moment.");
+    return await res.json() as ConnectionData;
+  }, [businessId]);
+
+  useEffect(() => {
+    if (isDemo) return;
+    let cancelled = false;
+    void fetchConnectionData().then((data) => {
+      if (!cancelled) {
+        setConnectionData(data);
+        setError(null);
+      }
+    }).catch((cause: unknown) => {
+      if (!cancelled) {
+        setError(cause instanceof Error ? cause.message : "We couldn't load your Google connection. Try again in a moment.");
+        setConnectionData(null);
+      }
+    }).finally(() => {
+      if (!cancelled) setConnLoading(false);
+    });
+    return () => { cancelled = true; };
+  }, [fetchConnectionData, isDemo]);
+
+  const googleErrorKey = searchParams.get("google") === "error" ? searchParams.toString() : null;
+  const visibleError = error ?? (googleErrorKey && googleErrorKey !== dismissedGoogleErrorKey ? "Google connection failed. Please try again." : null);
+  const clearError = () => {
     setError(null);
+    if (googleErrorKey) setDismissedGoogleErrorKey(googleErrorKey);
+  };
+  const connectionLoading = isDemo ? false : connLoading;
+  const refreshConnectionData = async () => {
+    setConnLoading(true);
+    clearError();
     try {
-      const connectionQuery = businessId ? `?businessId=${encodeURIComponent(businessId)}` : "";
-      const res = await fetch(`/api/google/connection${connectionQuery}`);
-      if (!res.ok) throw new Error("We couldn't load your Google connection. Try again in a moment.");
-      const data = await res.json();
+      const data = await fetchConnectionData();
       setConnectionData(data);
+      setError(null);
     } catch (cause: unknown) {
       setError(cause instanceof Error ? cause.message : "We couldn't load your Google connection. Try again in a moment.");
       setConnectionData(null);
     } finally {
       setConnLoading(false);
     }
-  }, [businessId]);
-
-  useEffect(() => {
-    if (isDemo) {
-      setConnLoading(false);
-      return;
-    }
-    void fetchConnectionData();
-  }, [fetchConnectionData, isDemo]);
-
-  useEffect(() => {
-    const googleStatus = searchParams.get("google");
-    const reason = searchParams.get("reason");
-    if (googleStatus !== "error") return;
-    if (reason === "missing_refresh_token") {
-      setError("Google connection failed. Please try again.");
-      return;
-    }
-    setError("Google connection failed. Please try again.");
-  }, [searchParams]);
+  };
 
   const handleSyncLocations = async () => {
     setIsSyncing(true);
-    setError(null);
+    clearError();
     try {
       const res = await fetch("/api/google/locations/sync", {
         method: "POST",
@@ -135,7 +148,7 @@ function SettingsPageContent() {
         const body = await res.json().catch(() => ({}));
         throw new Error(readApiErrorMessage(body, "Location sync failed. Please try again."));
       }
-      await fetchConnectionData();
+      await refreshConnectionData();
     } catch (e: unknown) {
       setError(e instanceof Error ? e.message : "Location sync failed. Please try again.");
     } finally {
@@ -145,7 +158,7 @@ function SettingsPageContent() {
 
   const handleDisconnect = async () => {
     if (!window.confirm("Disconnect Google? Review syncing and posting will stop until you reconnect.")) return;
-    setError(null);
+    clearError();
     try {
       const res = await fetch("/api/google/disconnect", {
         method: "POST",
@@ -156,7 +169,7 @@ function SettingsPageContent() {
         const body = await res.json().catch(() => ({}));
         throw new Error(readApiErrorMessage(body, "We couldn't disconnect Google. Try again in a moment."));
       }
-      await fetchConnectionData();
+      await refreshConnectionData();
     } catch (e: unknown) {
       setError(e instanceof Error ? e.message : "We couldn't disconnect Google. Try again in a moment.");
     }
@@ -168,7 +181,7 @@ function SettingsPageContent() {
 
   const handleSelectLocation = async (locationId: string) => {
     setSelectingLocation(locationId);
-    setError(null);
+    clearError();
     try {
       const res = await fetch("/api/google/locations/selection", {
         method: "POST", headers: { "Content-Type": "application/json" },
@@ -178,7 +191,7 @@ function SettingsPageContent() {
         const body = await res.json().catch(() => ({}));
         throw new Error(readApiErrorMessage(body, "We couldn't select this location. Please try again."));
       }
-      await fetchConnectionData();
+      await refreshConnectionData();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Location selection failed.");
     } finally {
@@ -328,10 +341,10 @@ function SettingsPageContent() {
             <div className="min-w-0 space-y-1">
               <CardTitle className="flex flex-wrap items-center gap-2">
                 <span>Google profile</span>
-                {!connLoading && gbpConnected && <StatusBadge tone="success">Connected</StatusBadge>}
+                {!connectionLoading && gbpConnected && <StatusBadge tone="success">Connected</StatusBadge>}
               </CardTitle>
               <CardDescription>
-                {connLoading
+                {connectionLoading
                   ? "Loading connection…"
                   : gbpConnected
                     ? `Locations synced: ${locations.length}`
@@ -341,17 +354,17 @@ function SettingsPageContent() {
           </div>
         </CardHeader>
         <CardContent className="space-y-4">
-          {error && (
+          {visibleError && (
             <DashboardCallout variant="error">
-              <p>{error}</p>
+              <p>{visibleError}</p>
             </DashboardCallout>
           )}
 
-          {connLoading && (
+          {(isDemo ? false : connLoading) && (
             <div className="space-y-2"><Skeleton className="h-4 w-44" /><Skeleton className="h-10 w-full" /></div>
           )}
 
-          {!connLoading && !gbpConnected && (
+          {!connectionLoading && !gbpConnected && (
             <div className="space-y-4">
               <p className="text-sm leading-relaxed text-foreground">
                 Sync your locations and reviews so Ornigami can help you reply on Google Business
@@ -359,8 +372,8 @@ function SettingsPageContent() {
               </p>
               <div className="flex flex-wrap gap-3">
                 <Button onClick={handleConnectGoogle} disabled={connectionData?.canManage !== true}>Connect Google</Button>
-                {error && (
-                  <Button type="button" onClick={() => void fetchConnectionData()}>
+                {visibleError && (
+                  <Button type="button" onClick={() => void refreshConnectionData()}>
                     Retry
                   </Button>
                 )}
@@ -368,7 +381,7 @@ function SettingsPageContent() {
             </div>
           )}
 
-          {!connLoading && gbpConnected && (
+          {!connectionLoading && gbpConnected && (
             <div className="space-y-4">
               {connectionData?.selectionLocked && !locations.some((location) => location.selected) ? (
                 <p className="text-sm text-foreground">
