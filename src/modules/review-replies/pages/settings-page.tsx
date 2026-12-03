@@ -3,7 +3,7 @@
 export const dynamic = "force-dynamic";
 
 import Link from "next/link";
-import { Suspense, useCallback, useEffect, useState } from "react";
+import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { useSession } from "next-auth/react";
 
@@ -44,12 +44,18 @@ type ConnectionData = {
   locations?: GoogleLocation[];
 };
 
+type ConnectionState = {
+  businessId: string | null;
+  status: "loading" | "loaded" | "error";
+  data: ConnectionData | null;
+  error: string | null;
+};
+
 function SettingsPageContent() {
   const { data: session } = useSession();
   const searchParams = useSearchParams();
-  const [connectionData, setConnectionData] = useState<ConnectionData | null>(null);
-  const [connLoading, setConnLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [connectionState, setConnectionState] = useState<ConnectionState | null>(null);
+  const connectionRequestId = useRef(0);
   const [dismissedGoogleErrorKey, setDismissedGoogleErrorKey] = useState<string | null>(null);
 
   const [isSyncing, setIsSyncing] = useState(false);
@@ -94,45 +100,71 @@ function SettingsPageContent() {
     return await res.json() as ConnectionData;
   }, [businessId]);
 
+  const connectionScope = businessId ?? null;
+  const scopedConnectionState = connectionState?.businessId === connectionScope ? connectionState : null;
+  const connectionData = scopedConnectionState?.status === "loaded" ? scopedConnectionState.data : null;
+  const connLoading = !isDemo && (settingsLoading || scopedConnectionState === null || scopedConnectionState.status === "loading");
+  const connectionError = scopedConnectionState?.error ?? null;
+
   useEffect(() => {
     if (isDemo) return;
     let cancelled = false;
+    const requestId = ++connectionRequestId.current;
+    const requestScope = businessId ?? null;
     void fetchConnectionData().then((data) => {
-      if (!cancelled) {
-        setConnectionData(data);
-        setError(null);
+      if (!cancelled && requestId === connectionRequestId.current) {
+        setConnectionState({ businessId: requestScope, status: "loaded", data, error: null });
       }
     }).catch((cause: unknown) => {
-      if (!cancelled) {
-        setError(cause instanceof Error ? cause.message : "We couldn't load your Google connection. Try again in a moment.");
-        setConnectionData(null);
+      if (!cancelled && requestId === connectionRequestId.current) {
+        setConnectionState({
+          businessId: requestScope,
+          status: "error",
+          data: null,
+          error: cause instanceof Error ? cause.message : "We couldn't load your Google connection. Try again in a moment.",
+        });
       }
-    }).finally(() => {
-      if (!cancelled) setConnLoading(false);
     });
     return () => { cancelled = true; };
-  }, [fetchConnectionData, isDemo]);
+  }, [businessId, fetchConnectionData, isDemo]);
 
   const googleErrorKey = searchParams.get("google") === "error" ? searchParams.toString() : null;
-  const visibleError = error ?? (googleErrorKey && googleErrorKey !== dismissedGoogleErrorKey ? "Google connection failed. Please try again." : null);
+  const visibleError = connectionError ?? (googleErrorKey && googleErrorKey !== dismissedGoogleErrorKey ? "Google connection failed. Please try again." : null);
   const clearError = () => {
-    setError(null);
+    setConnectionState((current) => current?.businessId === connectionScope ? { ...current, error: null } : current);
     if (googleErrorKey) setDismissedGoogleErrorKey(googleErrorKey);
   };
   const connectionLoading = isDemo ? false : connLoading;
   const refreshConnectionData = async () => {
-    setConnLoading(true);
-    clearError();
+    const requestId = ++connectionRequestId.current;
+    setConnectionState({ businessId: connectionScope, status: "loading", data: null, error: null });
+    if (googleErrorKey) setDismissedGoogleErrorKey(googleErrorKey);
     try {
       const data = await fetchConnectionData();
-      setConnectionData(data);
-      setError(null);
+      if (requestId === connectionRequestId.current) {
+        setConnectionState({ businessId: connectionScope, status: "loaded", data, error: null });
+      }
     } catch (cause: unknown) {
-      setError(cause instanceof Error ? cause.message : "We couldn't load your Google connection. Try again in a moment.");
-      setConnectionData(null);
-    } finally {
-      setConnLoading(false);
+      if (requestId === connectionRequestId.current) {
+        setConnectionState({
+          businessId: connectionScope,
+          status: "error",
+          data: null,
+          error: cause instanceof Error ? cause.message : "We couldn't load your Google connection. Try again in a moment.",
+        });
+      }
     }
+  };
+  const setConnectionError = (message: string) => {
+    setConnectionState((current) => {
+      const scoped = current?.businessId === connectionScope ? current : null;
+      return {
+        businessId: connectionScope,
+        status: scoped?.status ?? "loading",
+        data: scoped?.data ?? null,
+        error: message,
+      };
+    });
   };
 
   const handleSyncLocations = async () => {
@@ -150,7 +182,7 @@ function SettingsPageContent() {
       }
       await refreshConnectionData();
     } catch (e: unknown) {
-      setError(e instanceof Error ? e.message : "Location sync failed. Please try again.");
+      setConnectionError(e instanceof Error ? e.message : "Location sync failed. Please try again.");
     } finally {
       setIsSyncing(false);
     }
@@ -171,7 +203,7 @@ function SettingsPageContent() {
       }
       await refreshConnectionData();
     } catch (e: unknown) {
-      setError(e instanceof Error ? e.message : "We couldn't disconnect Google. Try again in a moment.");
+      setConnectionError(e instanceof Error ? e.message : "We couldn't disconnect Google. Try again in a moment.");
     }
   };
 
@@ -193,7 +225,7 @@ function SettingsPageContent() {
       }
       await refreshConnectionData();
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Location selection failed.");
+      setConnectionError(cause instanceof Error ? cause.message : "Location selection failed.");
     } finally {
       setSelectingLocation(null);
     }
@@ -360,7 +392,7 @@ function SettingsPageContent() {
             </DashboardCallout>
           )}
 
-          {(isDemo ? false : connLoading) && (
+          {connectionLoading && (
             <div className="space-y-2"><Skeleton className="h-4 w-44" /><Skeleton className="h-10 w-full" /></div>
           )}
 

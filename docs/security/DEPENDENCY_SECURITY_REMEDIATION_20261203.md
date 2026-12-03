@@ -1,6 +1,6 @@
 # Dependency security remediation — revision for independent re-review (3 December 2026)
 
-**Status: required fixes addressed; focused and full CI-equivalent checks pass. Awaiting independent re-review.** This remains a local candidate only. PR #2 was not changed, no branch was published, and no merge decision is implied.
+**Status: revision r1 received one required fix in independent review. Revision r2 addresses it and is awaiting independent re-review.** This remains a local candidate only. PR #2 was not changed, no branch was published, and no merge decision is implied.
 
 ## Baseline and audit findings
 
@@ -53,3 +53,31 @@ The five touched UI modules/components keep their existing JSX structure, styles
 The canonical dirty checkout, active branch/HEAD, shared index, PR #2, and previous candidate remain preserved. No `.env` files were included in the snapshot. No secrets were inspected; no real credentials, Sentry uploads, provider or endpoint calls, account changes, Stripe operations, paid calls, outreach, deployment, dispatch, merge, or runtime-agent activation occurred. The Sentry 11 probe performed only a local type-generation check and was reverted in the candidate snapshot.
 
 The portable patch artifact is at the absolute path `C:\Users\joser\Desktop\Projects\Ornigami\.local\dependency-security-remediation-20261203-r1\dependency-security-remediation.patch`; the independent evidence manifest records its final SHA-256 and the exact candidate commit/tree identities. This candidate is ready for independent review only; remote integration and any owner merge decision remain pending.
+
+
+## Revision r2 — business-scoped connection loading correction
+
+The independent review of `9d5b35315a014a6c5f2cd63791db22ec5b7ec95c` found that a businessId change started a new connection request without making the prior result cease to represent the current view. The page now stores a scope-keyed connection result (`businessId`, status, data, and error) and derives current data/loading/error only when the stored scope matches the current `businessId`. On a scope change the prior result is immediately inapplicable, so the connection card shows loading and withholds its connection badge, location rows, and management controls. Request IDs plus effect cancellation prevent a late prior-scope response from replacing the current result. Explicit refresh/retry marks the current scope pending and clears its result; scoped failures remain retryable. Settings-loading and demo rendering remain respected. No timer, lint suppression, or page redesign was added.
+
+Added `tests/review-replies-settings-connection-scope.test.mts`. Its deferred-response component harness executes the actual settings component and verifies: the already-loaded unscoped result disappears immediately on scope change; loading and stale-control absence while the business request is held; current result after settling; late unscoped response after the scoped response cannot overwrite it; scoped failure/retry; and demo rendering with no connection request. `tests/a00-wave2-ui.test.mts` now gives its existing React hook harness a stable `useRef` implementation required by the component. The first full-suite attempt preserved at `full-tests.stdout.txt` had 553 passing and 4 failing tests because that prior harness did not mock `useRef`; after updating the harness, both focused suites passed and the final full run passed all 557 tests with no skips.
+
+Desktop and phone checks rendered the real settings page through a temporary local route with synthetic deferred settings/connection responses. The temporary route and test-only business-scope event hook were removed after capture. Screenshots are retained under `.local/dependency-security-remediation-20261203-r2/ui-evidence/`: `settings-desktop-pending.jpg`, `settings-desktop-settled.jpg`, `settings-phone-pending.jpg`, and `settings-phone-settled.jpg`. Pending captures show `Loading connection…` and no previous-scope connection controls or location. Settled captures show only the synthetic current-scope location and controls.
+
+No dependency input changed. At revision r1, `package.json`, `package-lock.json`, and `scripts/security-audit.mjs` retain these exact Git blob IDs in this revision: `e0e985888b10e1df8f641641325f2d26bd011c41`, `560575a064eb00a51a32ada45a90d52070d1f8db`, and `f8ac2a6d1236181053e11dfce46796efa92eed7b`. The earlier raw full and production audit reports remain applicable and unchanged; they are preserved in the r1 evidence directory. The sole scoped Sentry glob override and the glob/clock/security coverage were not changed.
+
+The corrected checks ran with Node `v22.23.5`, npm `10.9.9`, and task-local PostgreSQL `17.12` binaries in the established native Linux environment. Candidate source, hard-linked Linux `node_modules`, `HOME`, `.next`, and temp files stayed on native ext4; no Windows-installed dependencies or application database were used.
+
+| Check | Revision r2 result | Evidence |
+| --- | --- | --- |
+| Focused settings-scope regressions | Passed: 4 tests | `.local/dependency-security-remediation-20261203-r2/settings-focused.stdout.txt` |
+| Existing Google settings UI plus scope regressions | Passed: 10 tests | `.local/dependency-security-remediation-20261203-r2/settings-and-a00-regressions.stdout.txt` |
+| Lint | Passed: 0 errors; the same 4 baseline OAuth full-navigation warnings described above | `.local/dependency-security-remediation-20261203-r2/lint-final.stdout.txt` |
+| Next type generation | Passed | `.local/dependency-security-remediation-20261203-r2/typegen-clean.stdout.txt` |
+| TypeScript | Passed | `.local/dependency-security-remediation-20261203-r2/typescript-final.stdout.txt` |
+| Full test suite | Passed: 557 tests, 557 passed, 0 failed, 0 skipped; disposable PostgreSQL 17.12 available | `.local/dependency-security-remediation-20261203-r2/full-tests-final.stdout.txt` |
+| Production build | Passed with synthetic local CI values and no Sentry auth token | `.local/dependency-security-remediation-20261203-r2/build.stdout.txt` |
+| Local build smoke | Passed; isolated loopback anonymous-boundary checks only | `.local/dependency-security-remediation-20261203-r2/build-smoke.stdout.txt` |
+
+The temporary-route TypeScript attempt failed because `.next/dev/types` still referenced the removed local test route; that generated directory was cleared, then type generation and TypeScript passed cleanly. The initial full-suite failure described above is preserved separately; the final run is the 557/557 result. No build, audit, dependency, provider, or workflow configuration changed after the passing production build/smoke run.
+
+The canonical dirty checkout, PR #2, r1 candidate, and earlier evidence remain preserved. This revision is a local review candidate only; it has not been pushed or published. Independent review is still required, and remote integration remains pending. The revision-specific cumulative patch will be preserved at `C:\Users\joser\Desktop\Projects\Ornigami\.local\dependency-security-remediation-20261203-r2\dependency-security-remediation.patch`; the incremental patch from r1 will be beside it as `previous-candidate-to-r2.patch`.

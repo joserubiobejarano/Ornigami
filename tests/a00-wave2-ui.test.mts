@@ -25,6 +25,11 @@ function componentHarness(relativePath: string, overrides: Record<string, unknow
       const index = cursor++;
       if (!effects[index]) effects[index] = effect;
     },
+    useRef<T>(initial: T): { current: T } {
+      const index = cursor++;
+      if (!(index in state)) state[index] = { current: initial };
+      return state[index] as { current: T };
+    },
     useCallback<T extends (...args: never[]) => unknown>(callback: T) { cursor++; return callback; },
     Suspense: "suspense",
   };
