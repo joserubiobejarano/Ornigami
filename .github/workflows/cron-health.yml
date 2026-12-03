@@ -1,8 +1,7 @@
 name: Cron health monitor
 
 on:
-  schedule:
-    - cron: "15 * * * *"
+  # Retained for deliberate, authenticated diagnosis only; this legacy reputation monitor is not part of the active builder.
   workflow_dispatch: {}
 
 jobs:

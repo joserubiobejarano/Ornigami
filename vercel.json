@@ -6,6 +6,7 @@
   ],
   "git": {
     "deploymentEnabled": {
+      "codex/cron-health-schedule-removal-remote-20261203": false,
       "main": false,
       "codex/dependency-security-remediation-20261203-vercel-guard": false
     }

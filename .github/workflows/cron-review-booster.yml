@@ -1,7 +1,7 @@
 name: cron-review-booster
 
 on:
-  # Vercel owns the hourly schedule. Keep dispatch for deliberate recovery only.
+  # Manual dispatch path; this workflow declares no scheduled trigger.
   workflow_dispatch: {}
 
 jobs:
