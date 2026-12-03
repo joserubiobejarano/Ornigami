@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
+import { getClientClock, getServerClock, refreshClientClock, subscribeToClientClock } from "@/lib/client-clock";
 
 import { DashboardCallout } from "@/components/dashboard/callout";
 import { Badge } from "@/components/ui/badge";
@@ -55,31 +56,38 @@ export function TeamMembersCard() {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [invitationUrl, setInvitationUrl] = useState<string | null>(null);
-  const [now, setNow] = useState(0);
+  const now = useSyncExternalStore(subscribeToClientClock, getClientClock, getServerClock);
 
-  async function loadTeam(showLoading = true) {
+  async function fetchTeam(): Promise<TeamData> {
+    const response = await fetch("/api/team", { credentials: "include" });
+    const body: unknown = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(responseError(body, "We could not load team access."));
+    return body as TeamData;
+  }
+
+  function loadTeam(showLoading = true) {
     if (showLoading) setLoading(true);
-    try {
-      const response = await fetch("/api/team", { credentials: "include" });
-      const body: unknown = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(responseError(body, "We could not load team access."));
-      setData(body as TeamData);
+    void fetchTeam().then((team) => {
+      setData(team);
       setError(null);
-    } catch (cause: unknown) {
+    }).catch((cause: unknown) => {
       setError(cause instanceof Error ? cause.message : "We could not load team access.");
-    } finally {
-      if (showLoading) setLoading(false);
-    }
+    }).finally(() => setLoading(false));
   }
 
   useEffect(() => {
-    void loadTeam();
-  }, []);
-
-  useEffect(() => {
-    setNow(Date.now());
-    const timer = window.setInterval(() => setNow(Date.now()), 60_000);
-    return () => window.clearInterval(timer);
+    let cancelled = false;
+    void fetchTeam().then((team) => {
+      if (!cancelled) {
+        setData(team);
+        setError(null);
+      }
+    }).catch((cause: unknown) => {
+      if (!cancelled) setError(cause instanceof Error ? cause.message : "We could not load team access.");
+    }).finally(() => {
+      if (!cancelled) setLoading(false);
+    });
+    return () => { cancelled = true; };
   }, []);
 
   async function inviteMember(event: React.FormEvent<HTMLFormElement>) {
@@ -100,8 +108,8 @@ export function TeamMembersCard() {
       setEmail("");
       setInvitationUrl(typeof result.invitationUrl === "string" ? result.invitationUrl : null);
       setNotice(result.sent === true ? "Invitation email sent." : null);
-      setNow(Date.now());
-      await loadTeam(false);
+      refreshClientClock();
+      await fetchTeam().then((team) => { setData(team); setError(null); }).catch((cause: unknown) => { setError(cause instanceof Error ? cause.message : "We could not load team access."); });
     } catch (cause: unknown) {
       setError(cause instanceof Error ? cause.message : "The invitation could not be sent.");
     } finally {
@@ -119,8 +127,8 @@ export function TeamMembersCard() {
       if (!response.ok) throw new Error(responseError(body, "Workspace access could not be updated."));
       setConfirmAction(null);
       setNotice(successMessage);
-      setNow(Date.now());
-      await loadTeam(false);
+      refreshClientClock();
+      await fetchTeam().then((team) => { setData(team); setError(null); }).catch((cause: unknown) => { setError(cause instanceof Error ? cause.message : "We could not load team access."); });
     } catch (cause: unknown) {
       setError(cause instanceof Error ? cause.message : "Workspace access could not be updated.");
     } finally {

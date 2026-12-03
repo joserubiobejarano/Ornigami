@@ -35,6 +35,7 @@ function renderClientWithHooks<TProps extends object>(component: (props: TProps)
     refs[index] ??= { current: initial };
     return refs[index];
   };
+  react.useSyncExternalStore = (_subscribe: unknown, _getSnapshot: () => unknown, getServerSnapshot: () => unknown) => getServerSnapshot();
   react.useEffect = (effect: () => void | (() => void), deps?: unknown[]) => {
     const index = cursor++;
     const previous = effectDeps[index];
@@ -124,6 +125,7 @@ test("Review Booster quota UI uses reserved usage, explains UTC reset and per-vi
       context: { business: { id: "business-1", name: "Shop" }, role: actorRole }, entitlement: { hasAccess: true },
     }) },
     "@/lib/env": { getOptionalEnv: () => reconciliationFlag },
+    "@/lib/client-clock": { getClientClock: () => 1_000, getServerClock: () => 0, refreshClientClock() {}, subscribeToClientClock: () => () => {} },
     "@/lib/format-date": { formatProductDate: (value: string | Date) => String(value) },
     "@/modules/review-booster/components/followups-nav": { FollowupsNav: "nav" },
     "@/modules/review-booster/components/run-followups-button": { RunFollowupsButton: "run-followups" },
@@ -175,6 +177,7 @@ test("Review Booster quota UI uses reserved usage, explains UTC reset and per-vi
   const react: Record<string, unknown> = {};
   const table = loadTsx<{ RecentVisitsTable(props: Record<string, unknown>): unknown }>("src/modules/review-booster/components/recent-visits-table.tsx", {
     react,
+    "@/lib/client-clock": { getClientClock: () => 1_000, getServerClock: () => 0, refreshClientClock() {}, subscribeToClientClock: () => () => {} },
     "next/link": { default: "a" },
     "@/components/ui/button": { Button: "button" },
     "@/lib/format-date": { formatProductDate: (value: string | Date) => String(value) },
@@ -235,6 +238,7 @@ test("delivery recovery checks only the existing provider email and refreshes me
     react,
     "next/link": { default: "a" },
     "@/components/ui/button": { Button: "button" },
+    "@/lib/client-clock": { getClientClock: () => 1_000, getServerClock: () => 0, refreshClientClock() {}, subscribeToClientClock: () => () => {} },
     "@/lib/format-date": { formatProductDate: String },
     "@/lib/followup-retry-policy": { MAX_FOLLOWUP_ATTEMPTS: 3 },
     "@/modules/review-booster/components/status-badge": { StatusBadge: "badge" },
