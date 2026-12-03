@@ -3,5 +3,11 @@
     { "path": "/api/cron/privacy", "schedule": "0 3 * * *" },
     { "path": "/api/cron/review-booster", "schedule": "7 * * * *" },
     { "path": "/api/cron/review-replies", "schedule": "11 */4 * * *" }
-  ]
+  ],
+  "git": {
+    "deploymentEnabled": {
+      "main": false,
+      "codex/dependency-security-remediation-20261203-vercel-guard": false
+    }
+  }
 }

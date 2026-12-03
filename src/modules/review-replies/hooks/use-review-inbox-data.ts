@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import {
@@ -99,10 +99,12 @@ export function useReviewInboxData(hasPaidAccess: boolean): ReviewInboxData {
   const activeScopeRef = useRef({ businessId, selectedLocation });
   const locationsRequestRef = useRef(0);
   const previousScopeRef = useRef({ businessId, selectedLocation });
-  draftsRef.current = drafts;
-  snapshotsRef.current = savedDraftSnapshots;
-  reviewsRef.current = reviews;
-  activeScopeRef.current = { businessId, selectedLocation };
+  useLayoutEffect(() => {
+    draftsRef.current = drafts;
+    snapshotsRef.current = savedDraftSnapshots;
+    reviewsRef.current = reviews;
+    activeScopeRef.current = { businessId, selectedLocation };
+  }, [businessId, drafts, savedDraftSnapshots, selectedLocation, reviews]);
 
   const rememberDraftMetadata = useCallback((
     reviewId: string,
@@ -246,12 +248,14 @@ export function useReviewInboxData(hasPaidAccess: boolean): ReviewInboxData {
     return loadReviewPage(selectedLocation, cursor, "previous");
   }, [loadReviewPage, pageLoading, selectedLocation]);
 
+  const fetchLocations = useCallback(async () => fetchReviewLocations(businessId), [businessId]);
+
   const loadLocations = useCallback(async () => {
     const requestId = ++locationsRequestRef.current;
     setLoading(true);
     setError(null);
     try {
-      const allLocations = await fetchReviewLocations(businessId);
+      const allLocations = await fetchLocations();
       if (requestId !== locationsRequestRef.current) return;
       const nextLocations = allLocations.filter((location) => location.selected === true);
       setLocations(nextLocations);
@@ -264,7 +268,7 @@ export function useReviewInboxData(hasPaidAccess: boolean): ReviewInboxData {
     } finally {
       if (requestId === locationsRequestRef.current) setLoading(false);
     }
-  }, [businessId]);
+  }, [fetchLocations]);
 
   const syncReviews = useCallback(async () => {
     if (!selectedLocation) return;
@@ -328,8 +332,23 @@ export function useReviewInboxData(hasPaidAccess: boolean): ReviewInboxData {
   }, [businessId, hasPaidAccess, loadReviews, selectedLocation]);
 
   useEffect(() => {
-    if (settingsReady) void loadLocations();
-  }, [loadLocations, settingsReady]);
+    if (!settingsReady) return;
+    const requestId = ++locationsRequestRef.current;
+    void fetchLocations().then((allLocations) => {
+      if (requestId !== locationsRequestRef.current) return;
+      setError(null);
+      const nextLocations = allLocations.filter((location) => location.selected === true);
+      setLocations(nextLocations);
+      setSelectedLocation((current) => current && nextLocations.some((item) => item.locationName === current)
+        ? current
+        : nextLocations[0]?.locationName || "");
+    }).catch((cause: unknown) => {
+      if (requestId !== locationsRequestRef.current) return;
+      setError(cause instanceof Error ? cause.message : "We couldn't load your locations. Try again in a moment.");
+    }).finally(() => {
+      if (requestId === locationsRequestRef.current) setLoading(false);
+    });
+  }, [fetchLocations, settingsReady]);
 
   useEffect(() => {
     let cancelled = false;
@@ -340,10 +359,14 @@ export function useReviewInboxData(hasPaidAccess: boolean): ReviewInboxData {
           setAutoReplyAllReviews(Boolean(settings.autoReplyAllReviews));
           setIsOwner(Boolean(settings.isOwner || settings.role === "owner"));
         }
+        setLoading(true);
         setSettingsReady(true);
       }
     }).catch(() => {
-      if (!cancelled) setSettingsReady(true);
+      if (!cancelled) {
+        setLoading(true);
+        setSettingsReady(true);
+      }
     });
     return () => {
       cancelled = true;

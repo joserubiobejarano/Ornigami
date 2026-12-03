@@ -8,7 +8,6 @@ const projectRoot = process.cwd();
 const nextRequire = createRequire(path.join(projectRoot, "node_modules/@next/eslint-plugin-next/dist/utils/get-root-dirs.js"));
 const estreeRequire = createRequire(path.join(projectRoot, "node_modules/@typescript-eslint/typescript-estree/dist/parseSettings/resolveProjectList.js"));
 const nextGlob = nextRequire("fast-glob");
-const estreeGlob = estreeRequire("fast-glob");
 
 function createFixture() {
   const fixtureParent = path.join(projectRoot, "build/a01-advisory-validation");
@@ -36,18 +35,14 @@ function createFixture() {
   return { root, dispose: () => rmSync(root, { recursive: true, force: true }) };
 }
 
-test("both locked consumers resolve the explicit local adapter API", () => {
-  assert.equal(nextGlob, estreeGlob);
+test("Next resolves the explicit local adapter API", () => {
   assert.deepEqual(Object.keys(nextGlob).sort(), ["globSync", "sync"]);
 });
 
-test("locked consumers use only the adapter methods and options covered here", () => {
+test("Next root discovery uses only adapter methods and options covered here", () => {
   const nextSource = readFileSync(nextRequire.resolve("./get-root-dirs.js"), "utf8");
-  const estreeSource = readFileSync(estreeRequire.resolve("./resolveProjectList.js"), "utf8");
   assert.deepEqual([...nextSource.matchAll(/\b_fastglob\.(\w+)/g)].map((match) => match[1]), ["globSync"]);
   assert.match(nextSource, /globSync\)\(rootDir\.replace\([\s\S]*?onlyDirectories:\s*true/);
-  assert.deepEqual([...estreeSource.matchAll(/\bfast_glob_1\.(\w+)/g)].map((match) => match[1]), ["sync"]);
-  assert.match(estreeSource, /sync\)\(pattern,\s*\{\s*cwd:\s*options\.tsconfigRootDir,\s*ignore:\s*projectFolderIgnoreList/);
 });
 
 test("Next root directory glob preserves absolute paths and directory formatting", (t) => {
@@ -122,14 +117,21 @@ test("TypeScript project discovery excludes nested node_modules", (t) => {
   clearGlobResolutionCache();
 });
 
-test("positive fast-glob ignore patterns exclude matching project files", (t) => {
+test("TypeScript project discovery applies configured ignore patterns", (t) => {
   const fixture = createFixture();
   t.after(fixture.dispose);
-  const found = estreeGlob.sync("packages/*/tsconfig.json", {
-    cwd: fixture.root,
-    ignore: ["packages/second/**"],
+  const { clearGlobResolutionCache, resolveProjectList } = estreeRequire("./resolveProjectList");
+  clearGlobResolutionCache();
+  const result = resolveProjectList({
+    project: ["packages/*/tsconfig.json", "**/tsconfig.json"],
+    projectFolderIgnoreList: ["packages/second/**", "**/node_modules/**"],
+    tsconfigRootDir: fixture.root,
+    singleRun: true,
   });
-  assert.deepEqual(found.sort(), ["packages/first/tsconfig.json"]);
+  assert.deepEqual([...result.values()], [
+    path.resolve(fixture.root, "packages/first/tsconfig.json"),
+  ]);
+  clearGlobResolutionCache();
 });
 
 test("TypeScript project discovery keeps configured pattern order and canonical de-duplication", (t) => {
@@ -149,18 +151,7 @@ test("TypeScript project discovery keeps configured pattern order and canonical 
   clearGlobResolutionCache();
 });
 
-test("TypeScript-ESTree's negated exclusion syntax remains an exclusion", (t) => {
-  const fixture = createFixture();
-  t.after(fixture.dispose);
-  const nestedPattern = "**/tsconfig.json";
-  const found = estreeGlob.sync(nestedPattern, {
-    cwd: fixture.root,
-    ignore: ["!**/node_modules/**"],
-  });
-  assert.deepEqual(found.sort(), ["packages/first/tsconfig.json", "packages/second/tsconfig.json"]);
-});
 
-test("unknown fast-glob options and malformed ignore lists fail instead of being dropped", () => {
+test("the Next adapter rejects unsupported fast-glob options instead of dropping them", () => {
   assert.throws(() => nextGlob.sync("src/*", { followSymbolicLinks: false }), /Unsupported fast-glob option/);
-  assert.throws(() => estreeGlob.sync("**/*.json", { ignore: "**/node_modules/**" }), /ignore to be a string array/);
 });

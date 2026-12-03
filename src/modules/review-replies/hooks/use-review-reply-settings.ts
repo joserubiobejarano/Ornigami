@@ -1,12 +1,14 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { toast } from "sonner";
 
 import {
   fetchReplySettings,
   updateReplySettings,
 } from "@/modules/review-replies/services/review-replies-api.service";
+
+const subscribeToNoChanges = () => () => {};
 
 export const DEFAULT_TONE = "Warm and friendly";
 
@@ -28,7 +30,7 @@ function readDemoCookie(): boolean {
 }
 
 export function useReviewReplySettings() {
-  const [isDemo, setIsDemo] = useState(readDemoCookie);
+  const isDemo = useSyncExternalStore(subscribeToNoChanges, readDemoCookie, () => false);
   const [businessName, setBusinessName] = useState("");
   const [tone, setTone] = useState(DEFAULT_TONE);
   const [ownerName, setOwnerName] = useState("");
@@ -43,12 +45,7 @@ export function useReviewReplySettings() {
   const [canManageAutoReply, setCanManageAutoReply] = useState(false);
 
   useEffect(() => {
-    const isDemoMode = readDemoCookie();
-    setIsDemo(isDemoMode);
-    if (isDemoMode) {
-      setSettingsLoading(false);
-      return;
-    }
+    if (isDemo) return;
 
     let cancelled = false;
     void fetchReplySettings().then((settings) => {
@@ -81,7 +78,7 @@ export function useReviewReplySettings() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [isDemo]);
 
   const settingsPayload = {
     ...(businessId ? { businessId } : {}),
@@ -139,7 +136,7 @@ export function useReviewReplySettings() {
     setOwnerName,
     contactPreference,
     setContactPreference,
-    settingsLoading,
+    settingsLoading: isDemo ? false : settingsLoading,
     settingsError,
     saveState,
     autoReplyAllReviews,
